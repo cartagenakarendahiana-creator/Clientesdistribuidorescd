@@ -126,20 +126,8 @@ exports.sincronizarSiigoAhora = onRequest(
   }
 );
 
-// Primer ingreso de cada usuario después de pasar a Firebase Authentication: valida la contraseña de
-// antes y le crea su cuenta. Después de eso la app entra directo con Firebase.
-exports.migrarAcceso = onRequest({ cors: true, maxInstances: 2 }, async (req, res) => {
-  if (req.method !== 'POST') {
-    res.status(405).json({ ok: false, mensaje: 'Usa POST.' });
-    return;
-  }
-  try {
-    const { usuario, clave } = req.body || {};
-    res.json(await accesos.migrarAcceso({ db: admin.database(), auth: admin.auth(), usuario, clave }));
-  } catch (err) {
-    responderError(res, err);
-  }
-});
+// (migrarAcceso se eliminó: todos los usuarios ya tienen cuenta de Firebase Authentication y la función
+// aceptaba contraseñas antiguas sin sesión. Al publicar con `--force` Firebase borra la función en la nube.)
 
 // Ventana "Usuarios" de la app (solo administradores).
 exports.gestionarUsuarios = onRequest({ cors: true, maxInstances: 2 }, async (req, res) => {

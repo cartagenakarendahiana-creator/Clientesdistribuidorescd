@@ -8812,10 +8812,9 @@ async function attemptLogin(){
       // Cualquier otro problema (clave de API restringida, servicio apagado…) se muestra con su código,
       // para no confundirlo con una contraseña equivocada.
       if(!/invalid-credential|invalid-login-credentials|user-not-found|wrong-password/.test(code)) throw new Error('Firebase no dejó entrar (' + (code || (e && e.message) || 'error desconocido') + '). Mándale una foto de este mensaje a soporte.');
-      // Primera vez que entra después del cambio: el servidor revisa la contraseña de antes y le crea la cuenta.
-      await llamarFuncion('migrarAcceso', { usuario: u, clave: p });
-      try{ await firebase.auth().signInWithEmailAndPassword(email, p); }
-      catch(e2){ throw new Error('La cuenta se creó, pero Firebase no dejó entrar (' + (e2 && (e2.code || e2.message)) + '). Mándale una foto de este mensaje a soporte.'); }
+      // Usuario inexistente o contraseña equivocada. (Ya no hay migración de contraseñas antiguas:
+      // si alguien no puede entrar, un administrador le pone contraseña nueva en "Usuarios".)
+      throw Object.assign(new Error('Usuario o contraseña incorrectos.'), { status: 401 });
     }
     document.getElementById('loginPassword').value = '';
   }catch(e){

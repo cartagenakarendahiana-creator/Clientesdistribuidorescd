@@ -4,6 +4,8 @@
 # 2. GitHub → Actions → "Restablecer contraseña de un usuario" → Run workflow → escribe el usuario.
 # 3. Entra a la app con esa contraseña. Después puedes borrar el secreto.
 # La contraseña nunca se imprime; el registro solo dice si la prueba de ingreso funcionó.
+# Si la base no tiene ningún administrador (base nueva), crea ese usuario como administrador principal:
+# así no hace falta ninguna contraseña de fábrica en el código.
 name: Restablecer contraseña de un usuario
 
 on:

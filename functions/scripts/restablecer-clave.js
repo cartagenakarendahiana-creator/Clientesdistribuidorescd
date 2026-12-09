@@ -1,11 +1,11 @@
 // Pone una contraseña nueva a un usuario de la app y prueba que con ella se pueda entrar.
 // Lo usa el workflow "Restablecer contraseña de un usuario" (la clave llega por el secreto de GitHub
-// CLAVE_RESTABLECER; nunca se imprime).
+// CLAVE_RESTABLECER; nunca se imprime). En una base sin administradores crea el primero.
 //
 //   GOOGLE_APPLICATION_CREDENTIALS=... CLAVE_RESTABLECER=... node scripts/restablecer-clave.js admin
 
 const admin = require('firebase-admin');
-const { asegurarAccesos, guardarCuenta, claveDe, emailDe } = require('../accesos');
+const { restablecerClave, emailDe } = require('../accesos');
 
 const API_KEY = 'AIzaSyBj9rIuZdfCFf0GoEUWelGEx9MRJ-CX9uc';
 const SITIO = 'https://registros-casa-dorada.web.app/';
@@ -17,15 +17,10 @@ async function main() {
   if (clave.length < 6) throw new Error('El secreto CLAVE_RESTABLECER no existe o tiene menos de 6 caracteres.');
   admin.initializeApp({ databaseURL: 'https://pedidos-nuevo-default-rtdb.firebaseio.com' });
   const db = admin.database(), auth = admin.auth();
-  await asegurarAccesos(db);
-  const c = claveDe(usuario);
-  const x = (await db.ref(`accesos/usuarios/${c}`).once('value')).val();
-  if (!x || x.activo === false) {
-    const lista = Object.values((await db.ref('accesos/usuarios').once('value')).val() || {}).filter(Boolean).map((u) => u.usuario);
-    throw new Error(`No existe el usuario "${usuario}". Usuarios guardados: ${lista.join(', ') || '(ninguno)'}`);
-  }
-  console.log(`::notice::Usuario "${x.usuario}" (${x.rol}). Cuenta de Firebase antes: ${x.uid ? 'sí' : 'no (aún no había entrado)'}.`);
-  await guardarCuenta({ db, auth, c, x, clave });
+  // Si la base no tiene ningún administrador, crea este usuario como administrador principal.
+  const x = await restablecerClave({ db, auth, usuario, clave });
+  if (x.creado) console.log(`::notice::No había ningún administrador: se creó "${x.usuario}" como administrador principal.`);
+  else console.log(`::notice::Usuario "${x.usuario}" (${x.rol}). Cuenta de Firebase antes: ${x.antes ? 'sí' : 'no (aún no había entrado)'}.`);
   console.log('Contraseña nueva guardada.');
 
   // Prueba de ingreso igual que la app (con el sitio como origen, por si la clave de API tiene restricciones).

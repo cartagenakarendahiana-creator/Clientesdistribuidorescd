@@ -109,18 +109,24 @@ cd functions && npm test
 Cada usuario de la app es una cuenta de Firebase Authentication (correo interno calculado del nombre de
 usuario; se sigue entrando con usuario y contraseña). Las contraseñas ya no se guardan en la base de datos.
 
-- `migrarAcceso`: la primera vez que cada persona entra después del cambio, revisa su contraseña de antes y le
-  crea la cuenta. Los usuarios pasan al nodo privado `accesos/` y se borran de `casaDoradaDatos`.
+- Ya no hay contraseña de fábrica ni `migrarAcceso` (se eliminó en diciembre de 2026, cuando todos los usuarios
+  ya tenían su cuenta). El código no crea ningún usuario con contraseña conocida.
+- Primer administrador de una base nueva, o administrador que olvidó su contraseña: workflow "Restablecer
+  contraseña de un usuario" (secreto `CLAVE_RESTABLECER`). Si la base no tiene ningún administrador, crea ese
+  usuario como administrador principal.
+- Contraseñas antiguas que hayan quedado en la base (`salt`/`hash`/`password` en `accesos/usuarios`): workflow
+  "Limpiar contraseñas antiguas de la base". Primero en modo revisar, luego con `aplicar`.
 - `gestionarUsuarios`: ventana "Usuarios" (solo administradores): listar, crear, cambiar contraseña, eliminar.
   Roles: `admin`, `trabajador`, `lector` (solo lectura, para el reporte diario).
 - `database.rules.json`: solo usuarios con sesión leen `casaDoradaDatos` (admin y trabajador pueden guardar);
   `siigo/` solo lo leen admin y lector. Se publica a mano con el workflow "Publicar reglas de la base de datos".
 
-Pasos, en orden:
+Pasos para una instalación nueva, en orden:
 1. Firebase → Authentication → Comenzar → "Correo electrónico/contraseña" → Habilitar.
 2. Unir el cambio a main (publica la app y las funciones).
-3. Entrar una vez con el administrador y crear el usuario de "Solo lectura" para el reporte.
-4. GitHub → Actions → "Publicar reglas de la base de datos" → Run workflow.
+3. GitHub → Actions → "Publicar reglas de la base de datos" → Run workflow.
+4. Crear el primer administrador con el workflow "Restablecer contraseña de un usuario" (secreto `CLAVE_RESTABLECER`).
+5. Entrar con ese administrador y crear los demás usuarios en "Usuarios" (incluido el de "Solo lectura" para el reporte).
 
 ## API de pedidos (para conectar otras apps)
 
