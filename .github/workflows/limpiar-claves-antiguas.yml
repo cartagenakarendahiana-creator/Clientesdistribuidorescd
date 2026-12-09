@@ -1,0 +1,56 @@
+# Borra de la base de datos las contraseñas antiguas (salt / hash / password en accesos/usuarios) de los
+# usuarios que ya tienen cuenta de Firebase, y los nodos viejos casaDoradaDatos/auth y casaDoradaDatos/usuarios.
+#
+# Se ejecuta SOLO a mano: GitHub → Actions → "Limpiar contraseñas antiguas de la base" → Run workflow.
+#   1. Primero déjalo en "solo revisar" (aplicar = false): el registro dice qué se borraría, sin cambiar nada.
+#   2. Si la lista es la esperada, vuelve a ejecutarlo con aplicar = true.
+# Nunca imprime contraseñas ni hashes, solo nombres de usuario y de campos.
+# Usa el mismo secreto FIREBASE_SERVICE_ACCOUNT que los demás workflows.
+name: Limpiar contraseñas antiguas de la base
+
+on:
+  workflow_dispatch:
+    inputs:
+      aplicar:
+        description: 'Borrar de verdad (si no, solo revisa)'
+        type: boolean
+        required: true
+        default: false
+
+concurrency:
+  group: limpiar-claves-antiguas
+  cancel-in-progress: false
+
+jobs:
+  limpiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Instalar dependencias
+        working-directory: functions
+        run: npm ci
+
+      - name: Preparar credenciales de Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT."; exit 1; fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+
+      - name: Revisar / limpiar
+        working-directory: functions
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+          APLICAR: ${{ inputs.aplicar }}
+        run: |
+          if [ "$APLICAR" = "true" ]; then node scripts/limpiar-claves-antiguas.js --aplicar; else node scripts/limpiar-claves-antiguas.js; fi
+
+      - name: Borrar credenciales
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"

@@ -2,57 +2,41 @@
 //
 // Cada usuario de la app (ej. "maria") es una cuenta de Firebase Auth con un correo interno que nadie
 // usa para escribir: u<40 letras del SHA-256 del usuario>@usuarios.casadorada.app. La app calcula el
-// mismo correo y entra con la contraseña de siempre.
+// mismo correo y entra con su contraseña.
 //
 // Lo privado vive en el nodo `accesos/` (las reglas no dejan leerlo desde la app):
-//   accesos/usuarios/{clave} = { usuario, rol, activo, uid, principal?, salt?, hash?, password? }
+//   accesos/usuarios/{clave} = { usuario, rol, activo, uid, principal?, creado }
 //   accesos/uids/{uid}       = { usuario, rol }   ← lo que miran las reglas; cada quien lee solo el suyo
-// salt/hash (o password, si nunca se cifró) son la contraseña de antes: sirven una sola vez para crear la
-// cuenta de Firebase la primera vez que esa persona entra, y luego se borran.
+// Las contraseñas solo existen en Firebase Authentication: aquí no hay ninguna contraseña de fábrica ni
+// se guardan contraseñas en la base de datos. Las filas antiguas que aún tengan salt/hash/password (de
+// antes del paso a Firebase Authentication) ya no sirven para entrar; limpiarClavesAntiguas las borra.
 
 const crypto = require('crypto');
 
 const DOMINIO = 'usuarios.casadorada.app';
 const ROLES = ['admin', 'trabajador', 'lector'];
+const CAMPOS_ANTIGUOS = ['salt', 'hash', 'password'];
 
 const sha256 = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
 const claveDe = (usuario) => sha256(String(usuario).trim()).slice(0, 40);
 const emailDe = (usuario) => `u${claveDe(usuario)}@${DOMINIO}`;
-// Mismo cifrado que usaba la app (hashClave en index.html).
-const hashLegado = (salt, clave) => sha256(String(salt) + '|' + String(clave));
 
 class ErrorAcceso extends Error {
   constructor(status, mensaje) { super(mensaje); this.status = status; }
 }
 
-// La primera vez copia los usuarios que estaban dentro de casaDoradaDatos (visibles para cualquiera) al
-// nodo privado y los borra de allí.
+// Base vieja (de antes de Firebase Authentication): borra los usuarios y contraseñas que estaban dentro de
+// casaDoradaDatos y deja la marca accesos/migrado. NUNCA crea usuarios ni copia contraseñas: el primer
+// administrador de una base nueva se crea con el workflow "Restablecer contraseña de un usuario"
+// (restablecerClave, con la contraseña del secreto CLAVE_RESTABLECER).
 async function asegurarAccesos(db) {
   const migrado = (await db.ref('accesos/migrado').once('value')).val();
   if (migrado) return;
-  const [auth, usuarios, existentes] = await Promise.all([
-    db.ref('casaDoradaDatos/auth').once('value').then((s) => s.val()),
-    db.ref('casaDoradaDatos/usuarios').once('value').then((s) => s.val()),
-    db.ref('accesos/usuarios').once('value').then((s) => s.val() || {}),
-  ]);
-  const updates = {};
-  const agregar = (x, extra) => {
-    if (!x || !x.usuario) return;
-    const c = claveDe(x.usuario);
-    if (updates[`accesos/usuarios/${c}`] || existentes[c]) return; // nunca pisa un usuario ya migrado
-    const fila = { usuario: String(x.usuario).trim(), activo: x.activo !== false, ...extra };
-    if (x.hash) { fila.salt = x.salt || ''; fila.hash = x.hash; } else if (x.password) fila.password = String(x.password);
-    updates[`accesos/usuarios/${c}`] = fila;
-  };
-  // Sin administrador guardado (base nueva) queda el de fábrica de la app; nunca si ya hay usuarios migrados.
-  if (auth) agregar(auth, { rol: 'admin', principal: true });
-  else if (!Object.keys(existentes).length) agregar({ usuario: 'admin', password: 'CasaDorada2026' }, { rol: 'admin', principal: true });
-  const lista = Array.isArray(usuarios) ? usuarios : Object.values(usuarios || {});
-  lista.forEach((x) => x && agregar(x, { rol: ROLES.includes(x.rol) ? x.rol : 'trabajador' }));
-  updates['accesos/migrado'] = new Date().toISOString();
-  updates['casaDoradaDatos/auth'] = null;
-  updates['casaDoradaDatos/usuarios'] = null;
-  await db.ref().update(updates);
+  await db.ref().update({
+    'accesos/migrado': new Date().toISOString(),
+    'casaDoradaDatos/auth': null,
+    'casaDoradaDatos/usuarios': null,
+  });
 }
 
 async function leerUsuario(db, usuario) {
@@ -86,17 +70,47 @@ async function guardarCuenta({ db, auth, c, x, clave }) {
   return uid;
 }
 
-// Primer ingreso después del cambio: valida la contraseña de antes y crea la cuenta de Firebase.
-async function migrarAcceso({ db, auth, usuario, clave }) {
+// Workflow "Restablecer contraseña de un usuario": pone una contraseña nueva a un usuario que ya existe.
+// Si la base no tiene NINGÚN administrador activo (base nueva o vacía), crea ese usuario como administrador
+// principal; así nunca hace falta una contraseña de fábrica escrita en el código.
+async function restablecerClave({ db, auth, usuario, clave }) {
   usuario = String(usuario || '').trim();
   clave = String(clave || '');
-  if (!usuario || !clave) throw new ErrorAcceso(400, 'Escribe usuario y contraseña.');
+  if (!usuario) throw new ErrorAcceso(400, 'Falta el usuario.');
+  if (clave.length < 6) throw new ErrorAcceso(400, 'La contraseña debe tener mínimo 6 caracteres.');
   await asegurarAccesos(db);
   const { c, x } = await leerUsuario(db, usuario);
-  const legado = x && x.activo !== false && !x.uid && (x.hash ? hashLegado(x.salt, clave) === x.hash : (x.password !== undefined && x.password === clave));
-  if (!legado) throw new ErrorAcceso(401, 'Usuario o contraseña incorrectos.');
-  await guardarCuenta({ db, auth, c, x, clave });
-  return { ok: true };
+  if (x && x.activo !== false) {
+    await guardarCuenta({ db, auth, c, x, clave });
+    return { ok: true, creado: false, antes: !!x.uid, usuario: x.usuario, rol: x.rol };
+  }
+  const todos = Object.values((await db.ref('accesos/usuarios').once('value')).val() || {}).filter((u) => u && u.activo !== false);
+  if (todos.some((u) => u.rol === 'admin')) {
+    throw new ErrorAcceso(404, `No existe el usuario "${usuario}". Usuarios guardados: ${todos.map((u) => u.usuario).join(', ')}`);
+  }
+  const nuevo = { usuario, rol: 'admin', principal: true };
+  await guardarCuenta({ db, auth, c, x: nuevo, clave });
+  return { ok: true, creado: true, antes: false, usuario, rol: 'admin' };
+}
+
+// Borra los campos de contraseñas antiguas (salt, hash, password) de los usuarios que ya tienen cuenta de
+// Firebase (uid). Por defecto solo informa (aplicar = false). Los usuarios SIN uid no se tocan: se listan
+// para que un administrador les ponga contraseña nueva (ventana Usuarios) o los elimine.
+async function limpiarClavesAntiguas({ db, aplicar = false }) {
+  const todos = (await db.ref('accesos/usuarios').once('value')).val() || {};
+  const conCampos = [], sinUid = [], updates = {};
+  for (const [c, x] of Object.entries(todos)) {
+    if (!x) continue;
+    const campos = CAMPOS_ANTIGUOS.filter((k) => x[k] !== undefined);
+    if (!x.uid) { sinUid.push(x.usuario || c); continue; }
+    if (!campos.length) continue;
+    conCampos.push({ usuario: x.usuario || c, campos });
+    for (const k of campos) updates[`accesos/usuarios/${c}/${k}`] = null;
+  }
+  const legado = await Promise.all(['casaDoradaDatos/auth', 'casaDoradaDatos/usuarios'].map((r) => db.ref(r).once('value').then((s) => (s.val() != null ? r : null))));
+  for (const r of legado) if (r) updates[r] = null;
+  if (aplicar && Object.keys(updates).length) await db.ref().update(updates);
+  return { aplicado: !!aplicar && Object.keys(updates).length > 0, conCampos, sinUid, nodosLegado: legado.filter(Boolean) };
 }
 
 async function usuarioDelToken({ db, auth, idToken }) {
@@ -149,4 +163,4 @@ async function gestionarUsuarios({ db, auth, idToken, accion, usuario, clave, ro
   throw new ErrorAcceso(400, 'Acción no válida.');
 }
 
-module.exports = { guardarCuenta, emailDe, claveDe, hashLegado, asegurarAccesos, migrarAcceso, gestionarUsuarios, usuarioDelToken, ErrorAcceso, ROLES };
+module.exports = { guardarCuenta, emailDe, claveDe, asegurarAccesos, restablecerClave, limpiarClavesAntiguas, gestionarUsuarios, usuarioDelToken, ErrorAcceso, ROLES, CAMPOS_ANTIGUOS };
