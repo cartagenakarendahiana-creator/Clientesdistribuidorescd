@@ -162,7 +162,7 @@ exports.apiPedidos = onRequest({ cors: false, maxInstances: 2, timeoutSeconds: 6
     res.status(r.status).json({ ok: true, ...r.json });
   } catch (err) {
     if (err instanceof pedidosApi.ErrorApi) {
-      res.status(err.status).json({ ok: false, mensaje: err.message });
+      res.status(err.status).json({ ok: false, mensaje: err.message, ...(err.datos || {}) });
       return;
     }
     console.error(err);

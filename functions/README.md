@@ -156,6 +156,11 @@ del cliente (ahí cualquiera la vería).
 | `GET /siigo/ventas`, `/siigo/facturas` | Siigo por fechas (`desde` y `hasta` obligatorios; ventas ≤ 400 días, facturas ≤ 62). |
 | `GET /siigo/clientes`, `/siigo/productos`, `/siigo/vendedores`, `/siigo/estado` | Catálogos de Siigo. |
 | `GET /crm` | Contactos y equipo comercial del CRM. |
+| `GET /crm/contactos` | Busca contactos: `?segmento=`, `tipo=`, `etapa=`, `responsable=`, `ciudad=`, `q=` (texto libre) y `seguimientoHasta=AAAA-MM-DD` (pendientes de seguimiento hasta esa fecha). |
+| `GET /crm/contactos/{id}` | Un contacto. |
+| `POST /crm/contactos` | Crea un contacto (ver abajo). |
+| `PATCH /crm/contactos/{id}` | Cambia solo los campos enviados; `null` o `""` borra el campo. |
+| `POST /crm/contactos/{id}/notas` | `{ "texto", "fecha"?, "proxSeguimiento"? }`: agrega la nota con su fecha al inicio de `notas` y actualiza `ultimoContacto`. |
 | `GET /datos`, `/datos/{seccion}` | Cualquier sección de `casaDoradaDatos` tal cual (nunca `auth` ni `usuarios`). |
 
 Cada pedido trae: `id, cliente, nit, telefono, ciudad, direccion, fecha, vendedor, fechaDespacho, tipo, tipoNombre, urgente, especial,
@@ -189,5 +194,26 @@ curl -X POST https://us-central1-pedidos-nuevo.cloudfunctions.net/apiPedidos/ped
 - Si el cliente ya existe (aunque cambien tildes o mayúsculas) se usa ese cliente; si no, se crea.
 - `referenciaExterna` (recomendado): el número del pedido en la otra app. Si se manda dos veces el mismo, no
   se duplica: responde 200 con el pedido ya creado (201 cuando lo crea).
-- La API no edita ni borra pedidos; eso se sigue haciendo en la app.
-- Errores: `{ "ok": false, "mensaje": "..." }` con 400 (datos), 401 (clave), 404 (no existe) o 503 (API apagada).
+- La API no edita pedidos; eso se sigue haciendo en la app.
+
+Crear un contacto del CRM:
+
+```bash
+curl -X POST https://us-central1-pedidos-nuevo.cloudfunctions.net/apiPedidos/crm/contactos \
+  -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/json" \
+  -d '{ "segmento": "Hoteles", "tipo": "Prospecto", "nombre": "Laura Gómez", "cargo": "Ama de llaves",
+        "empresa": "Hotel Sol", "whatsapp": "3001234567", "ciudad": "Medellín", "etapa": "Contactado",
+        "proxSeguimiento": "2026-12-20", "extra": { "Habitaciones": "40" } }'
+```
+
+- Obligatorios: `segmento` (`Hoteles`, `Dotación`, `Servicio` o `Distribución`) y `nombre` o `empresa`.
+  `tipo` es `Prospecto` (por defecto) o `Cliente activo`.
+- Campos: `nombre, cargo, whatsapp, correo, empresa, ciudad, barrio, direccion, web, etapa, temperatura, potencial,
+  responsable, nivel, ultimoContacto, proxSeguimiento, notas, productos, ultimaCompra, fechaUltimaCompra,
+  totalAcumulado` (fechas `AAAA-MM-DD`, valores en pesos solo números). Otras columnas van en `extra`.
+  Un campo desconocido responde 400 (para no perder datos por un nombre mal escrito).
+- Si ya hay un contacto con el mismo WhatsApp (últimos 10 dígitos) o correo, responde 409 con `existente`;
+  `?permitirDuplicado=1` lo crea igual. Los contactos creados así quedan con `origen: "API"`.
+- Las escrituras van en una transacción sobre `crm/contactos`. La página vuelve a leer el CRM antes de guardar,
+  así que lo que haga la API no se pierde; solo el botón "Importar Excel del CRM" reemplaza todo.
+- Errores: `{ "ok": false, "mensaje": "..." }` con 400 (datos), 401 (clave), 404 (no existe), 409 (duplicado o no se puede) o 503 (API apagada).
