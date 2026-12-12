@@ -97,7 +97,7 @@ async function leer({ db, partes, query, armarPedidosConDatos }) {
     const datos = decodificar((await db.ref('casaDoradaDatos').once('value')).val()) || {};
     const cuenta = (v) => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.keys(v).length : (v === null || v === undefined ? 0 : 1));
     return { status: 200, json: {
-      rutas: ['/productos', '/pedidos', '/clientes', '/despachos', '/facturas', '/produccion', '/gastos', '/costos-fijos', '/precios-servicio', '/insumos', '/vendedores', '/datos/{seccion}', '/siigo/ventas', '/siigo/facturas', '/siigo/clientes', '/siigo/productos', '/siigo/vendedores', '/siigo/estado', '/crm'],
+      rutas: ['/productos', '/pedidos', '/clientes', '/despachos', '/facturas', '/produccion', '/gastos', '/costos-fijos', '/precios-servicio', '/insumos', '/vendedores', '/datos/{seccion}', '/siigo/ventas', '/siigo/facturas', '/siigo/clientes', '/siigo/productos', '/siigo/vendedores', '/siigo/estado', '/crm', '/crm/contactos'],
       datos: Object.fromEntries(Object.keys(datos).filter((k) => !PRIVADAS.has(k)).sort().map((k) => [k, cuenta(datos[k])])),
     } };
   }

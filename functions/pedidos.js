@@ -8,6 +8,7 @@ const crypto = require('crypto');
 
 const { ErrorApi } = require('./errores');
 const { leer } = require('./lectura');
+const { atenderCrm } = require('./crm');
 
 // Secciones de casaDoradaDatos que se necesitan para armar los pedidos.
 const SECCIONES = [
@@ -345,7 +346,7 @@ function claveValida(clave, hashEsperado) {
   return crypto.timingSafeEqual(a, Buffer.from(hashEsperado, 'hex'));
 }
 
-// Enrutador: /productos, /pedidos, /pedidos/{id} (GET y DELETE), /pedidos/{id}/restaurar
+// Enrutador: /productos, /pedidos, /pedidos/{id} (GET y DELETE), /pedidos/{id}/restaurar, /crm/contactos… (crm.js)
 async function atender({ db, catalogo, metodo, ruta, query, body }) {
   const partes = String(ruta || '/').split('/').filter(Boolean).map(decodeURIComponent);
   if (partes[0] === 'productos' && partes.length === 1 && metodo === 'GET') {
@@ -382,11 +383,13 @@ async function atender({ db, catalogo, metodo, ruta, query, body }) {
     const r = await crearPedido({ db, catalogo, body });
     return { status: r.creado ? 201 : 200, json: r };
   }
+  const rc = await atenderCrm({ db, metodo, partes, query, body });
+  if (rc) return rc;
   if (metodo === 'GET') {
     const r = await leer({ db, partes, query, armarPedidosConDatos: async () => { const d = await leerDatos(db); return { d, pedidos: armarPedidos(catalogo, d) }; } });
     if (r) return r;
   }
-  throw new ErrorApi(404, 'Ruta no encontrada. Consulta GET /secciones para ver todo lo que se puede leer, o POST /pedidos para crear un pedido.');
+  throw new ErrorApi(404, 'Ruta no encontrada. Consulta GET /secciones para ver todo lo que se puede leer, o POST /pedidos para crear un pedido, o /crm/contactos para el CRM.');
 }
 
 module.exports = { atender, armarPedidos, productos, crearPedido, eliminarPedido, restaurarPedido, eliminarLinea, restaurarLinea, codificarClave, claveValida, ErrorApi, clienteKey };
