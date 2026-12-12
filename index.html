@@ -304,6 +304,10 @@
   .api-lista{margin:6px 0 0 18px;padding:0;font-size:13.5px;}
   .api-lista li{margin:3px 0;}
   .api-codigo{background:#1B2230;color:#E8EDF5;border-radius:10px;padding:12px 14px;font-size:12.5px;overflow:auto;max-height:360px;white-space:pre;margin:0;}
+  .crm-api-modal{max-width:min(94vw,860px) !important;width:100%;}
+  .crm-api-modal .api-codigo{white-space:pre-wrap;max-height:260px;}
+  .crm-api-modal table{width:100%;border-collapse:collapse;font-size:13px;}
+  .crm-api-modal td, .crm-api-modal th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;}
   .api-chip{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:20px;background:#E8EEF8;color:#28508C;white-space:nowrap;}
   .turno-chip{display:inline-block;margin-left:4px;padding:2px 8px;border-radius:999px;background:#E6EFE7;color:#2F5A35;font-size:11.5px;font-weight:600;white-space:nowrap;}
   .linea-obs{margin-top:4px;display:inline-block;max-width:420px;padding:3px 8px;border-radius:6px;background:#FFF6E0;border:1px solid #F0D9A0;color:#6B4E12;font-size:12.5px;line-height:1.35;cursor:pointer;white-space:pre-wrap;}
@@ -2014,6 +2018,7 @@ body.con-sidebar.rol-trabajador .nav-dropdown-sub-group.oculto-trabajador{displa
           <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">
             <button class="filter-clear-btn" id="btnImportarCrm" title="Cargar el Excel del CRM (todas sus hojas)">⇪ Importar Excel del CRM</button>
             <input type="file" id="inpImportarCrm" accept=".xlsx" style="display:none;">
+            <button class="filter-clear-btn" id="btnCrmApi" title="Cómo conectar otra app o un agente de IA al CRM">🔌 API / Agentes IA</button>
             <button class="global-add-btn" id="btnNuevoCrm">+ Nuevo contacto</button>
           </div>
         </div>
@@ -2079,6 +2084,7 @@ body.con-sidebar.rol-trabajador .nav-dropdown-sub-group.oculto-trabajador{displa
               <tr><td><code>GET /siigo/ventas</code> · <code>GET /siigo/facturas</code></td><td>Ventas por día y facturas de Siigo. Obligatorio <code>?desde=</code> y <code>hasta=</code> (ventas hasta 400 días; facturas hasta 62 días).</td></tr>
               <tr><td><code>GET /siigo/clientes</code> · <code>/siigo/productos</code> · <code>/siigo/vendedores</code> · <code>/siigo/estado</code></td><td>Catálogos de Siigo y la última sincronización.</td></tr>
               <tr><td><code>GET /crm</code></td><td>Contactos y equipo comercial del CRM.</td></tr>
+              <tr><td><code>GET /crm/contactos</code> · <code>POST /crm/contactos</code> · <code>PATCH /crm/contactos/{id}</code> · <code>POST /crm/contactos/{id}/notas</code></td><td>Buscar, crear y actualizar contactos del CRM y anotar seguimientos. Detalle en CRM → “🔌 API / Agentes IA”.</td></tr>
               <tr><td><code>GET /datos</code> · <code>GET /datos/{seccion}</code></td><td>Cualquier otra parte de la información tal como está guardada (por ejemplo <code>/datos/entregasLog</code>, <code>/datos/plantaProductos</code>). <code>GET /datos</code> dice qué secciones hay.</td></tr>
               <tr><td><code>POST /pedidos</code></td><td>Crea un pedido nuevo (aparece en Pedidos generales). Obligatorios: <code>cliente</code>, <code>tipo</code> y <code>lineas</code> (cada una con <code>productoId</code> y <code>cantidad</code>). Opcionales: <code>vendedor</code>, <code>fecha</code>, <code>fechaDespacho</code>, <code>urgente</code>, <code>especial</code>, <code>observaciones</code>, <code>nit</code>, <code>telefono</code>, <code>ciudad</code>, <code>direccion</code>, <code>precio</code> y <code>observacion</code> por línea y <code>referenciaExterna</code> (tu número de pedido: si se manda dos veces no se duplica).</td></tr>
             </tbody>
@@ -6136,6 +6142,7 @@ async function renderCrm(){
     const wa = crmWaLink(c.whatsapp);
     return `<tr class="crm-fila ${seg(c) && seg(c) < hoy ? 'crm-fila-vencida' : ''}" data-crm-id="${escapeAttr(c.id)}">${cols.map(([, f]) => `<td>${f(c)}</td>`).join('')}
       <td class="no-print" style="white-space:nowrap;text-align:right;">
+        ${c.origen === 'API' ? '<span class="api-chip" title="Este contacto entró por la API (otra app o agente de IA)">API</span> ' : ''}
         ${wa ? `<a class="crm-accion wa" href="${wa}" target="_blank" rel="noopener" title="Escribir por WhatsApp">WhatsApp</a>` : ''}
         ${c.correo && /@/.test(c.correo) ? `<a class="crm-accion" href="mailto:${escapeAttr(c.correo)}" title="${escapeAttr(c.correo)}">✉</a>` : ''}
         <button type="button" class="crm-accion" data-crm-ver="${escapeAttr(c.id)}">Ver ficha</button>
@@ -6258,6 +6265,68 @@ async function importarExcelCrm(file){
 document.getElementById('btnImportarCrm').addEventListener('click', () => document.getElementById('inpImportarCrm').click());
 document.getElementById('inpImportarCrm').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if(f) importarExcelCrm(f); });
 document.getElementById('btnNuevoCrm').addEventListener('click', () => openCrmEditar());
+// Guía para conectar otra app o un agente de IA al CRM (la clave nunca se muestra: la entrega el administrador).
+const CRM_API_INSTRUCCIONES = `Tienes acceso al CRM de Casa Dorada (distribuidora de lencería y textiles para el hogar y hoteles) mediante una API.
+- Antes de crear un contacto, búscalo con GET /crm/contactos?q=<nombre, empresa o teléfono>. Si existe, actualízalo con PATCH.
+- Si al crear recibes 409, el contacto ya existe: usa el "existente" que llega en la respuesta y no lo dupliques.
+- Cada conversación o gestión con un contacto se registra con POST /crm/contactos/{id}/notas, en una frase clara y con la fecha real.
+- Cuando acuerdes una nueva fecha de contacto, envíala como proxSeguimiento (AAAA-MM-DD).
+- Usa solo los segmentos Hoteles, Dotación, Servicio o Distribución, y los tipos Prospecto o Cliente activo.
+- No inventes datos: deja vacío lo que no sepas.
+- No cambies "tipo" a Cliente activo sin que haya una compra confirmada.
+- Si una llamada falla, lee "mensaje" en la respuesta, corrige el dato y reintenta una sola vez.`;
+async function openCrmApi(){
+  try{ await cargarCrm(true); }catch(err){ /* se muestra lo que ya estaba cargado */ }
+  const porApi = crmContactos().filter(c => c.origen === 'API');
+  const rutas = [
+    ['GET /crm/contactos', 'Busca contactos. Filtros: segmento, tipo, etapa, responsable, ciudad, q (texto libre) y seguimientoHasta=AAAA-MM-DD.'],
+    ['GET /crm/contactos/{id}', 'Trae un contacto.'],
+    ['POST /crm/contactos', 'Crea un contacto (obligatorios: segmento y nombre o empresa). Si ya hay uno con el mismo WhatsApp o correo, no lo duplica (409).'],
+    ['PATCH /crm/contactos/{id}', 'Cambia solo los campos enviados (null o "" borra un campo).'],
+    ['POST /crm/contactos/{id}/notas', 'Agrega una nota con fecha arriba de las notas y actualiza el último contacto: { "texto", "fecha"?, "proxSeguimiento"? }.'],
+  ];
+  const overlay = openModal(`
+    <h3>API del CRM · otras apps y agentes de IA</h3>
+    <div class="hint">Con esta API otra app o un agente de IA puede buscar, crear y actualizar contactos y anotar seguimientos. Todo lo que escribe aparece aquí en el CRM con la marca <span class="api-chip">API</span> (los contactos que crea) o en sus notas. La API no borra contactos.</div>
+    <div class="api-bloque" style="margin-top:12px;">
+      <h3>1. Dirección y clave</h3>
+      <div class="api-url"><code>${escapeHtml(API_PEDIDOS_URL)}</code><button type="button" class="acc-btn" data-crm-copiar="url">Copiar</button></div>
+      <p>Encabezado: <code>Authorization: Bearer &lt;clave&gt;</code> y datos en JSON. La clave no se muestra aquí: entrégala tú por un canal privado y que la guarden como secreto, nunca en las instrucciones del agente.</p>
+    </div>
+    <div class="api-bloque">
+      <h3>2. Qué puede hacer</h3>
+      <div class="table-scroll"><table><tbody>${rutas.map(([r, d]) => `<tr><td><code>${escapeHtml(r)}</code></td><td>${escapeHtml(d)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="api-nota">Campos: segmento, tipo, nombre, cargo, whatsapp, correo, empresa, ciudad, barrio, direccion, web, etapa, temperatura, potencial, responsable, nivel, ultimoContacto, proxSeguimiento, notas, productos, ultimaCompra, fechaUltimaCompra, totalAcumulado y extra. Fechas AAAA-MM-DD.</p>
+    </div>
+    <div class="api-bloque">
+      <h3>3. Instrucciones para el agente de IA <button type="button" class="acc-btn" data-crm-copiar="instr">Copiar</button></h3>
+      <pre class="api-codigo">${escapeHtml(CRM_API_INSTRUCCIONES)}</pre>
+    </div>
+    <div class="api-bloque">
+      <h3>4. Contactos que entraron por la API <span class="api-nota">${porApi.length ? porApi.length + ' contacto' + (porApi.length > 1 ? 's' : '') : ''}</span></h3>
+      <div class="table-scroll" style="max-height:240px;overflow:auto;"><table>
+        <thead><tr><th>Contacto</th><th>Empresa</th><th>Segmento</th><th>Etapa</th><th>Último contacto</th></tr></thead>
+        <tbody>${porApi.map(c => `<tr data-crm-api-ver="${escapeAttr(c.id)}" style="cursor:pointer;"><td>${escapeHtml(c.nombre || '—')}</td><td>${escapeHtml(c.empresa || '—')}</td><td>${escapeHtml(c.segmento || '')} · ${escapeHtml(c.tipo || '')}</td><td>${escapeHtml(c.etapa || '—')}</td><td>${escapeHtml(crmFechaISO(c.ultimoContacto) ? fechaCorta(crmFechaISO(c.ultimoContacto)) : '—')}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="crm-mute">Todavía no ha entrado ningún contacto por la API.</td></tr>'}</tbody>
+      </table></div>
+      <p class="api-nota">Toca uno para ver su ficha. Las notas que la API agrega a contactos que ya existían se ven en la ficha de cada contacto.</p>
+    </div>
+    <div class="modal-actions"><button class="btn-cancel" id="crmApiCerrar">Cerrar</button></div>`);
+  overlay.querySelector('.modal').classList.add('crm-api-modal');
+  overlay.querySelector('#crmApiCerrar').addEventListener('click', () => overlay.remove());
+  overlay.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-crm-copiar]');
+    if(b){
+      const txt = b.dataset.crmCopiar === 'url' ? API_PEDIDOS_URL : CRM_API_INSTRUCCIONES;
+      try{ await navigator.clipboard.writeText(txt); showToast('Copiado'); }catch(err){ showToast('No se pudo copiar: selecciónalo y cópialo a mano'); }
+      return;
+    }
+    const tr = e.target.closest('[data-crm-api-ver]');
+    if(tr){ overlay.remove(); openCrmFicha(tr.dataset.crmApiVer); }
+  });
+  renderCrm(); // por si la API cambió algo desde que se abrió el CRM
+}
+document.getElementById('btnCrmApi').addEventListener('click', () => openCrmApi());
 document.getElementById('crmSearch').addEventListener('input', () => renderCrm());
 document.getElementById('crmFiltros').addEventListener('change', (e) => { if(e.target.id === 'crmOrden') crmOrden = e.target.value; renderCrm(); });
 document.getElementById('crmBody').addEventListener('click', (e) => {
